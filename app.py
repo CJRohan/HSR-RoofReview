@@ -1,7 +1,7 @@
 """Serve the reviewer. Assignment files stay in the user's browser."""
 import os
 from flask import Flask, send_from_directory
-app = Flask(__name__, static_folder=None)
+app = Flask(__name__, static_folder="templates", static_url_path="")
 
 @app.get("/")
 def home():

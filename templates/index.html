@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#10191c">
+<link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./180.png">
 <title>HSR · Roof review</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10191c;color:#e9f2f1;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--edge:#334144;--mint:#8aefc7;--fade:#acbdc1}
@@ -27,385 +29,62 @@ hr{border:0;border-top:1px solid var(--edge);margin:14px 0}textarea{width:100%;r
 dialog{max-width:510px;background:#1c2b30;color:white;border:1px solid #57726b;border-radius:12px;padding:24px}dialog::backdrop{background:#000a}li{margin:10px 0}
 @media(max-width:1010px){main{grid-template-columns:150px minmax(300px,1fr) 212px}aside{padding:10px}header{padding:0 10px}button{padding:7px}#cache{display:none}section{padding:8px}#list img{height:30px}}
 @media(max-height:740px){hr{margin:8px 0}button{padding:6px 9px}#hint{min-height:25px}}
-#options label{justify-content:flex-start;gap:7px;align-items:center}#options input{width:auto}#options{padding:6px 0}</style>
-<header><strong>HSR / Roof review</strong><span id="batch"></span><span class="grow"></span><small id="cache">Local only</small><button id="help">Guide</button><button id="restore">Import ZIP</button><input hidden type="file" accept=".zip" id="files" multiple><button class="primary" id="save">Save ZIP</button></header>
+#options label{justify-content:flex-start;gap:7px;align-items:center}#options input{width:auto}#options{padding:6px 0}</style><link rel="stylesheet" href="./mobile.css">
+<header><button class="mini" id="areas">Tiles</button><strong>HSR / Roof review</strong><span id="batch"></span><span class="grow"></span><small id="cache">Local only</small><button id="help">Guide</button><button id="restore">Import ZIP</button><input hidden type="file" accept=".zip" id="files" multiple><button class="primary" id="save">Save ZIP</button><button class="mini" id="more">More</button></header>
 <main>
-<aside><div class="row"><b id="count"></b></div><progress id="progress"></progress><select id="filter" aria-label="Filter tiles"><option value="all">All areas</option><option value="pending">To review</option><option value="flag">Flagged</option><option value="done">Reviewed</option></select><div id="list"></div></aside>
+<aside><button class="mini dismiss">Back to map</button><div class="row"><b id="count"></b></div><progress id="progress"></progress><select id="filter" aria-label="Filter tiles"><option value="all">All areas</option><option value="pending">To review</option><option value="flag">Flagged</option><option value="done">Reviewed</option></select><div id="list"></div></aside>
 <section>
-<div class="row"><span id="name"></span><span class="grow"></span><button id="out">−</button><button id="fit">Fit</button><button id="in">+</button><button id="hide">Hide labels</button></div>
-<div id="view"><canvas id="stage" aria-label="Edit building labels on the satellite image"></canvas></div>
+<div class="row"><span id="name"></span><span class="grow"></span><button id="out">−</button><button id="shift">Move</button><button id="fit">Fit</button><button id="in">+</button><button id="hide">Hide labels</button></div>
+<nav id="scan" aria-label="Inspect sections"></nav>
+<div id="sourceBar" hidden>
+<button id="legend" aria-label="Source counts and legend"><span style="color:#ffb544">● <b id="count-check"></b></span> &nbsp; <span style="color:#26edff">● <b id="count-new"></b></span></button>
+<button id="backHint" aria-label="Previous suggestion">‹</button><span id="position"></span><button id="nextHint" aria-label="Next suggestion">›</button></div>
+<div id="view"><canvas id="stage" aria-label="Edit building labels on the satellite image"></canvas><canvas hidden id="lens" width="220" height="220"></canvas></div>
 <div class="row hint"><span id="stats"></span><span class="grow"></span><span id="zoom"></span></div>
-<footer><button id="prev">← Back</button><button id="next">Next →</button><span class="grow"></span><button id="flag">Flag</button><button class="primary" id="done">Review &amp; next</button></footer>
+<div id="dock"></div><footer><button id="prev">← Back</button><button id="next">Next →</button><span class="grow"></span><button id="flag">Flag</button><button class="primary" id="done">Review &amp; next</button></footer>
 <div id="message" role="status"></div>
-</section>
+<div id="delivery" hidden><button id="dismissZip" aria-label="Close download">×</button> <a id="download">Download ZIP</a> <button id="share">Share ZIP</button></div></section>
 <aside>
-<h2>Mark pixels</h2>
+<button class="mini dismiss">Back to map</button><h2>Mark pixels</h2>
 <div id="labels"><button data-l="1" class="on"><i style="background:#15de99"></i>Fill roofs · B</button><button data-l="3"><i style="background:#ff5252"></i>Subtract · E</button><button data-l="2"><i style="background:#bc83ff"></i>Uncertain · U</button></div>
 <div id="options"><label><input type="checkbox" id="protect" checked>Protect red from green fills</label><label style="color:#ffdb54"><input type="checkbox" checked id="suggest">Roof hints · Y</label><small>Yellow outlines are suggestions only.</small></div><div class="tools" id="tools"><button data-t="brush" class="on">Brush</button><button data-t="poly">Polygon</button><button data-t="pan">Pan</button><button id="finish">Close shape</button></div>
 <div id="hint" class="hint"></div>
 <label>Brush diameter <span id="px"></span></label><input id="size" type="range" min="1" max="180" value="14" aria-label="Brush diameter">
-<label>Overlay opacity <span id="pct"></span></label><input id="opacity" type="range" min="0" max="180" value="46" aria-label="Overlay opacity">
-<div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button></div>
-<hr><h2>Review note</h2>
+<label>Overlay opacity <span id="pct"></span></label><input id="opacity" type="range" min="0" max="100" value="46" aria-label="Overlay opacity">
+<div class="row"><button aria-label="Undo" id="undo">Undo</button><button aria-label="Redo" id="redo">Redo</button><button id="reset">Reset</button></div>
+<div id="corners"><button id="pop">− Point</button><button id="cancel">Cancel</button></div>
+<label><input id="magnify" type="checkbox" checked>Precision lens</label><hr><h2>Review note</h2>
 <textarea id="note" rows="2" maxlength="500" placeholder="Optional · e.g. roof under trees"></textarea>
 <div class="hint">1–6 scan · 0 fit · H original. Remove yards, roads, trees and gaps. Stripes locked.</div>
 <hr><small>Google Earth · Image © 2026 Airbus<br>Google Open Buildings · Microsoft Global ML Building Footprints<br>© OpenStreetMap contributors<br>ODbL 1.0 · Private review</small>
 </aside></main>
-<dialog id="guide"><strong>Review the roofs</strong><ol>
-<li>Use a laptop or desktop. Check the entire tile, including unmarked areas. Hold H to see the original. Scroll to zoom. Hold Space and drag to move.</li>
-<li>B fills adjoining roofs. E subtracts courtyards and gaps in red. Uncheck protection to repaint red with green. U excludes uncertain pixels. Yellow hints never become labels automatically. Review confirms all remaining clear pixels as background. Exclude streets, vehicles and open courtyards. Attached roofs can touch. Mark obscured pixels uncertain.</li>
+<dialog id="sources">
+<h2>Source layers · current tile</h2>
+<label style="color:#ffb544"><input type="checkbox" id="src-check" checked>Check manually <b id="total-check"></b></label>
+<label style="color:#26edff"><input type="checkbox" id="src-new" checked>Google + Microsoft overlap <b id="total-new"></b></label>
+<label style="color:#8aefc7"><input type="checkbox" id="src-green">Original OSM outlines</label>
+<label style="color:#89adff"><input type="checkbox" id="src-lake" checked>Mapped water</label>
+<label style="color:#ff91ff"><input type="checkbox" id="src-points">Address / shop rings</label>
+<p>Counts are connected patches, not buildings. Arrows visit orange first, then cyan. Overlap is a clue only. Check the whole image even at zero.</p>
+<p class="hint">Painted labels · green roof, red background, purple uncertain. Original outlines are independent of edits. Disabled layers have no marks here.</p>
+<button id="toggleAll">Toggle overlays</button> <button class="primary" id="closeLayers">Back to map</button>
+</dialog>
+<dialog id="shiftDialog"><div id="shiftInfo"></div><button id="discardShift">Cancel</button> <button class="primary" id="applyShift">Apply move</button></dialog>
+<dialog id="guide"><strong>Review protocol</strong><p>HSR roof review</p><p><b>Trace the roof you can see in the photograph.</b> Use its outer visible edge as the footprint proxy. A tilted view can show the wall below a roof. Leave that wall out. Never shift the roof towards an assumed ground position.</p><p>Review one tile</p><p>1. <b>Inspect the photo first.</b> Hide labels and look at roof edges, roads, shadows and trees. Show labels again. Scan sections 1–6 from left to right, including the edges and places with no suggestions. Stripes are locked.</p><p>2. <b>Align green areas.</b> If the shape is right but shifted, zoom in, choose Move and drag from inside the painted green roof. Check the entire moving shape against the photograph before applying. Cancel if another roof moves with it. If only one edge is wrong, use Brush or Polygon instead. Check both the newly covered and uncovered strips.</p><p>3. <b>Add missing roof.</b> Use green for visible roof surfaces, including roof terraces and rooftop equipment within the roof outline. Touching roofs may share one green area. Preserve visible gaps. Do not draw a dividing line just to separate buildings.</p><p>4. <b>Remove false coverage.</b> Use red for clear gaps, open courtyards, roads, exposed ground, water, trees, vehicles, walls and cast shadows on the ground that were included by mistake. Leave ordinary clear background unpainted. Keep red protection on unless correcting a mistaken subtraction, then turn it back on.</p><p>5. <b>Check suggestions against the photo.</b> In Layers, orange needs inspection. Cyan means two sources overlap and can still be wrong. Blue marks mapped water. Pink rings are location clues only. Original OSM outlines stay fixed. Arrows cycle through suggested regions, including ones already seen. Counts do not measure remaining work.</p><p>6. <b>Handle doubt consistently.</b> A shadow across a clearly visible roof is still roof. If trees, shadows or blur hide the boundary, mark only the ambiguous pixels purple. Never guess a hidden outline. Flag the tile and add a note for substantial ambiguity, widespread misalignment or missing imagery. Leave flagged tiles for a second reviewer.</p><p>7. <b>Check the whole tile.</b> Fit the view and toggle labels. Look for missed roofs, green overhangs onto walls, filled courtyards and narrow gaps. Confirm Review &amp; next only when the entire editable area is checked. Unpainted eligible pixels then count as background. Purple and locked pixels are excluded.</p><p>8. <b>Save ZIP</b> after each session. Verify the download and keep earlier backups. Return your latest review ZIP privately to the coordinator. Finish any polygon or move before leaving.</p><p>Quick team check</p><p>Before dividing the work, compare the same dense example together. Agree on the edges of one shifted roof, one courtyard and one obscured roof. Record difficult decisions in notes so the same rule is used across batches.</p><hr><strong>Review the roofs</strong><ol>
+<li>Pinch to zoom and drag with two fingers to move. Tap numbers to scan. Check the entire tile, including unmarked areas. Hold H to see the original. Scroll to zoom. Hold Space and drag to move.</li>
+<li>B fills adjoining roofs. E subtracts courtyards and gaps in red. Uncheck protection to repaint red with green. U excludes uncertain pixels. Source hints never become labels automatically. Review confirms all remaining clear pixels as background. Exclude streets, vehicles and open courtyards. Attached roofs can touch. Mark obscured pixels uncertain.</li>
 <li>Drag a brush or click polygon corners. Press Enter to fill, Backspace to remove a corner and Escape to cancel. Use Ctrl/⌘ Z to undo.</li>
 <li>Press 1–6 to scan two rows. 0 fits all. Review &amp; next confirms the entire area. Flag a difficult tile for a second opinion. Edits reopen a reviewed tile. Reset restores only the current original mask.</li>
 <li>Save ZIP frequently and before closing. Keep earlier files. Import the latest ZIP here to resume. Send back the saved ZIP, never the original app. Browser storage is a convenience only.</li>
 </ol><button class="primary" id="close">Start reviewing</button></dialog>
-<dialog open id="welcome" style="position:fixed;inset:0;margin:auto;padding:32px;max-width:480px;z-index:20">
+<dialog open id="welcome" style="position:fixed;inset:0;margin:auto;padding:32px;width:min(94vw,480px);max-height:92dvh;z-index:20">
 <div style="color:#15de99">HSR LAYOUT &nbsp; / &nbsp; TEAM REVIEW</div>
 <h1>Open your assignment</h1>
-<p>Select a Grouped or Hints assignment ZIP. Your images stay in this browser.</p>
-<label class="primary" style="display:block;padding:14px;background:#15de99;color:#123438;border-radius:10px;cursor:pointer">Choose assignment ZIP<input type="file" hidden id="assignment" accept=".zip"></label>
-<p id="loading" role="status">Returning? Open the assignment first, then Import ZIP to resume your saved work.</p>
+<p>Select a Sources, Grouped or Hints assignment ZIP. Your images stay in this browser.</p>
+<label class="primary" style="display:block;padding:14px;background:#15de99;color:#123438;border-radius:10px;cursor:pointer">Choose assignment ZIP<input type="file" hidden id="assignment" multiple accept=".zip"></label>
+<button hidden id="resume" class="primary"></button>
+<details><summary>Coordinator</summary>On desktop select all three assignment ZIPs together, then import one return per batch.</details>
+<p id="loading" role="status">Open once online. Resume here on this device or import a review after opening its assignment.</p>
 <small>Use Save ZIP after each area. Share only your latest review ZIP with the coordinator.</small>
 </dialog>
-<script>
-'use strict';
-document.querySelector('main').inert=true;
-document.querySelector('header').inert=true;
-document.getElementById('assignment').onchange=async e=>{
- const f=e.target.files[0];if(!f)return;
- const msg=document.getElementById('loading');msg.textContent='Checking your local assignment…';
- try{
- if(f.size>300000000)throw Error('Unexpected file size.');
- const buf=await f.arrayBuffer(),v=new DataView(buf),decoder=new TextDecoder(),pics=new Map(),hints=new Map();
- let offset=0,kit;
- while(offset+30<=buf.byteLength && v.getUint32(offset,true)===0x04034b50){
- const size=v.getUint32(offset+18,true),len=v.getUint16(offset+26,true),method=v.getUint16(offset+8,true);
- const name=decoder.decode(new Uint8Array(buf,offset+30,len)),start=offset+30+len+v.getUint16(offset+28,true);
- if(start+size>buf.byteLength)throw Error('Incomplete ZIP.');
- const raw=new Uint8Array(buf,start,size);
- if(/^Hints\/G\d\d_\d\d\.png$/.test(name)&&method===0){
-  hints.set(name.slice(6,-4),URL.createObjectURL(new Blob([raw],{type:'image/png'})));
- }
- if(name==='Review.html'&&method===8){
- if(v.getUint32(offset+22,true)>45000000)throw Error('Invalid assignment.');
- const text=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
- const line=text.split('\n').find(x=>x.startsWith('const kit={'));
- if(!line)throw Error('Missing assignment data.');
- kit=JSON.parse(line.slice(10,-1));
- }else if(/^RGB\/G\d\d_\d\d\.png$/.test(name)&&method===0){
- pics.set(name.slice(4,-4),URL.createObjectURL(new Blob([raw],{type:'image/png'})));
- }
- offset=start+size
- }
- if(!kit||!['A','B','C'].includes(kit.key)||kit.dataset!=="51d83579314f50e0a3a2bfad6c1e49ffde036052b50bf474f5e22baaff39aa12"||pics.size!==kit.tiles.length||![27,28].includes(pics.size)||kit.tiles.some(t=>!pics.has(t.id)||t.batch!==kit.key))throw Error('Choose the original Grouped assignment ZIP.');
- document.querySelector('main').inert=false;document.querySelector('header').inert=false;
- for(const tile of kit.tiles)tile.hint=hints.get(tile.id);
- document.getElementById('welcome').remove();startReview(kit,pics)
- }catch(err){msg.textContent='Could not open assignment. '+err.message;e.target.value=''}
-};
-function startReview(kit,pics){
-const $=id=>document.getElementById(id),tiles=kit.tiles,N=3556224,W=2352,H=1512,master=kit.key==='All';
-const msg=t=>$('message').textContent=t;
-$('batch').textContent=master?'3 areas · pilot':'Batch '+kit.key;
-document.title+=' · '+$('batch').textContent;
-const bytes=s=>{let d=atob(s),b=new Uint8Array(d.length);for(let i=0;i<d.length;i++)b[i]=d.charCodeAt(i);return b};
-function unpack(s){const b=bytes(s);let out=new Uint8Array(N);for(let i=0;i<N;i++)out[i]=(b[i>>3]>>(i&7))&1;return out}
-function encode(a){let b=new Uint8Array(N/4),s='';for(let i=0;i<N;i+=4)b[i>>2]=a[i]|a[i+1]<<2|a[i+2]<<4|a[i+3]<<6;for(let j=0;j<b.length;j+=16384)s+=String.fromCharCode(...b.subarray(j,j+16384));return btoa(s)}
-function decode(s,t){if(s===null)return unpack(t.m);
- if(typeof s!=='string'||s.length!==1185408)throw Error('Bad mask size');
- let b=bytes(s),support=unpack(t.s);if(b.length!==N/4)throw Error('Bad pixels');
- let a=new Uint8Array(N);for(let i=0;i<N;i++){a[i]=b[i>>2]>>(2*(i&3))&3;if(a[i]>3||(!support[i]&&a[i]))throw Error('Invalid or locked labels')}return a
-}
-const initial=t=>({events:[],pixels:null,status:'pending',note:'',time:''});
-const states=new Map(tiles.map(t=>[t.id,initial(t)]));
-let db,index=0,tile,pix,support,img,zoom=1,dx=0,dy=0,label=1,tool='poly',hidden=false,peek=false,space=false,drag=null,poly=[],past=[],future=[],dirty=false,busy=false,cursor=null;
-const stage=$('stage'),ctx=stage.getContext('2d'),layer=document.createElement('canvas');layer.width=W;layer.height=H;
-const lc=layer.getContext('2d'),colors=[[0,0,0],[21,222,153],[255,96,144]];
-const cacheKey=kit.dataset+kit.key;
-function cache(ids=[tile.id]){
- if(!db)return;
- try{const tx=db.transaction('snapshots','readwrite');const obj=tx.objectStore('snapshots');for(const id of ids)obj.put(states.get(id),cacheKey+':'+id);obj.put(index,cacheKey);
- tx.oncomplete=()=>$('cache').textContent='Cached on this device';
- tx.onabort=()=>cacheFail()}catch{cacheFail()}
-}
-function cacheFail(){$('cache').textContent='Cache unavailable · save ZIP';db=null}
-function valid(v,t){
- if(!v||!['pending','done','flag'].includes(v.status)||typeof v.note!=='string'||v.note.length>500||typeof v.time!=='string'||v.time.length>40)throw Error('Invalid tile history');
- if(!Array.isArray(v.events)||v.events.some(e=>!e||!['brush','poly','undo','redo','reset','note','status'].includes(e.action)||!['A','B','C','All'].includes(e.actor)||!Number.isFinite(Date.parse(e.utc))||!Array.isArray(e.runs)))throw Error('Invalid event log');
- if(v.pixels!==null)decode(v.pixels,t);return {events:v.events,pixels:v.pixels,status:v.status,note:v.note,time:v.time}
-}
-async function init(){
- try{
- const open=indexedDB.open('hsr-review-v4',1);open.onupgradeneeded=()=>open.result.createObjectStore('snapshots');
- const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
- db=await req(open);const old=await req(db.transaction('snapshots').objectStore('snapshots').get(cacheKey));
- if(old!==undefined){const obj=db.transaction('snapshots').objectStore('snapshots');const saved=await Promise.all(tiles.map(t=>req(obj.get(cacheKey+':'+t.id))));saved.forEach((v,i)=>{if(v)states.set(tiles[i].id,valid(v,tiles[i]))});index=old||0;msg('Reopened the local cache. Import a newer ZIP if needed.')}
- }catch{cacheFail()}
- list();select(index);$('progress').max=tiles.length;
-}
-function list(){
- $('list').replaceChildren();
- tiles.forEach((t,i)=>{
- let b=document.createElement('button');b.id='t'+i;b.innerHTML='<img loading="lazy" alt=""><div></div>';b.firstChild.src=pics.get(t.id);
- b.lastChild.textContent=t.batch+' · '+t.id;b.lastChild.append(document.createElement('span'));b.onclick=()=>select(i);$('list').append(b)
- });refresh()
-}
-function refresh(){
- let n=0,f=0;
- tiles.forEach((t,i)=>{let s=states.get(t.id),b=$('t'+i),q=b.lastChild.lastChild;
- n+=s.status==='done';f+=s.status==='flag';q.textContent=s.status==='done'?'✓ Reviewed':s.status==='flag'?'⚑ Flagged':s.time?'In progress':'To review';q.className=s.status;
- b.className=i===index?'sel':'';b.style.display=show(i)||i===index?'':'none'});
- $('count').textContent=n+' / '+tiles.length+' reviewed';$('progress').value=n;$('count').title=f+' flagged';
- if(tile){const s=states.get(tile.id);$('flag').textContent=s.status==='flag'?'Unflag':'Flag';$('done').textContent=s.status==='done'?'Reopen':'Review & next'}
-}
-const show=i=>$('filter').value==='all'||states.get(tiles[i].id).status===$('filter').value;
-$('filter').onchange=()=>{refresh();const first=tiles.findIndex((_,i)=>show(i));if(first>=0&&!show(index))select(first);else if(first<0)msg('No matches. Current tile remains visible.')};
-let hint;
-$('suggest').onchange=draw;
-function mark(i){if(label===1&&pix[i]===3&&$('protect').checked)return;pix[i]=label}
-function select(i){
- if(busy||drag)return;
- if(poly.length){msg('Close the polygon or press Escape first.');return}
- index=i;tile=tiles[i];hint=new Image();hint.onload=draw;if(tile.hint)hint.src=tile.hint;
- $('suggest').disabled=!tile.hint;
- $('options').querySelector('small').textContent=tile.hint?'Yellow outlines are suggestions only.':'This assignment has no yellow hints.';$('protect').checked=true;const s=states.get(tile.id);pix=decode(s.pixels,tile);support=unpack(tile.s);
- past=[];future=[];cursor=null;hidden=false;peek=false;zoom=1;dx=dy=0;
- $('name').textContent=tile.batch+' / '+tile.id;$('note').value=s.note;img=new Image();img.onload=draw;img.onerror=()=>msg('Missing image. Extract the whole ZIP and keep the RGB folder beside this app.');img.src=pics.get(tile.id);
- refresh();update();$('t'+index).scrollIntoView({block:'nearest'})
-}
-function move(step,pending=false){
- for(let a=1;a<tiles.length;a++){let j=(index+step*a+tiles.length)%tiles.length;if(show(j)&&(!pending||states.get(tiles[j].id).status==='pending')){select(j);return}}
- msg('No more matching tiles. Check flagged tiles and save your ZIP.')
-}
-$('next').onclick=()=>move(1);$('prev').onclick=()=>move(-1);
-function commit(change={},action='status'){
- const s=states.get(tile.id),utc=new Date().toISOString();
- const event={actor:kit.key,utc,action,runs:[],from:s.status,to:change.status??s.status,added:0,removed:0,uncertain:0,originalErased:0};
- if(change.pixels){
- const before=decode(s.pixels,tile),orig=unpack(tile.m);
- for(let i=0;i<N;){let a=before[i],b=pix[i];if(a===b){i++;continue}
- let start=i;while(i<N&&before[i]===a&&pix[i]===b){if(orig[i]&&a===1&&(b===0||b===3))event.originalErased++;i++}
- let n=i-start;event.runs.push([start,n,a,b]);if(b===1)event.added+=n;if(a===1&&(b===0||b===3))event.removed+=n;if(b===2)event.uncertain+=n;
- }}
- if('note' in change){event.action='note';if(s.events.at(-1)?.action==='note'&&s.events.at(-1).actor===kit.key)s.events.pop()}
- s.events.push(event);Object.assign(s,change,{time:utc});dirty=true;cache();refresh();if(change.pixels)update()
-}
-$('note').oninput=()=>commit({note:$('note').value});
-$('flag').onclick=()=>{if(!poly.length)commit({status:states.get(tile.id).status==='flag'?'pending':'flag'})};
-$('done').onclick=()=>{
- if(!img?.naturalWidth)return msg('Wait for the image.');if(poly.length||drag)return msg('Finish your edit first.');
- if(states.get(tile.id).status!=='done'&&!confirm('Have you checked the whole area and removed non-roof gaps? Unpainted editable pixels will count as background.'))return; if(states.get(tile.id).status==='done')commit({status:'pending'});
- else{commit({status:'done'});move(1,true)}
-};
-function edit(before,action=tool){
- if(!before.some((v,i)=>v!==pix[i]))return update();
- past.push(before);if(past.length>16)past.shift();future=[];changed(action)
-}
-function changed(action){commit({pixels:encode(pix),status:states.get(tile.id).status==='flag'?'flag':'pending'},action)}
-function historyStep(a,b){if(poly.length||drag||!a.length)return;b.push(pix);pix=a.pop();changed(a===past?'undo':'redo')}
-$('undo').onclick=()=>historyStep(past,future);$('redo').onclick=()=>historyStep(future,past);
-$('reset').onclick=()=>{if(!poly.length&&confirm('Restore the original OSM mask for this tile?')){let before=pix;pix=unpack(tile.m);edit(before,"reset")}};
-function update(){
- let a=lc.createImageData(W,H),b=0,u=0,red=0,n=0,buf=new Uint32Array(a.data.buffer),alpha=Math.round(2.55*Number($('opacity').value))<<24;
- for(let i=0;i<N;i++){
- if(!support[i]){let k=((i%W+Math.floor(i/W))%14)<3?70:17;buf[i]=k|((k+7)<<8)|((k+11)<<16)|(213<<24);continue}
- n++;if(!pix[i])continue;
- if(pix[i]===1)b++;else if(pix[i]===2)u++;else red++;
- buf[i]=alpha|(pix[i]===1?0x99de15:pix[i]===3?0x5252ff:0xff83bc)
- }
- lc.putImageData(a,0,0);$('stats').textContent='Building '+(100*b/n).toFixed(1)+'% · Red '+red.toLocaleString()+' · Uncertain '+u.toLocaleString()+' · Editable '+(100*n/N).toFixed(1)+'%';
- $('undo').disabled=!past.length;$('redo').disabled=!future.length;draw()
-}
-
-function geom(){
- const w=stage.clientWidth,h=stage.clientHeight,s=Math.min(w/W,h/H)*zoom;
- dx=Math.max(-W*s/2,Math.min(W*s/2,dx));dy=Math.max(-H*s/2,Math.min(H*s/2,dy));
- return {w,h,s,x:(w-s*W)/2+dx,y:(h-s*H)/2+dy}
-}
-function draw(){
- if(!tile)return;
- const {w,h,s,x,y}=geom(),r=window.devicePixelRatio||1;
- if(stage.width!==Math.round(w*r)||stage.height!==Math.round(h*r)){stage.width=Math.round(w*r);stage.height=Math.round(h*r)}
- ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,w,h);ctx.imageSmoothingEnabled=false;
- if(img.complete&&img.naturalWidth)ctx.drawImage(img,x,y,W*s,H*s);
- if(!hidden&&!peek){ctx.drawImage(layer,x,y,W*s,H*s);if($('suggest').checked&&hint?.naturalWidth)ctx.drawImage(hint,x,y,W*s,H*s)}
- $('hide').textContent=hidden?'Show labels':'Hide labels';$('zoom').textContent=zoom.toFixed(1)+'×';
- $('finish').disabled=poly.length<3;
- ctx.strokeStyle=label===1?'#4dffad':label===2?'#bc83ff':'#ff5252';ctx.lineWidth=1.6;
- if(poly.length){
- ctx.beginPath();for(let p of poly)ctx.lineTo(x+p[0]*s,y+p[1]*s);if(cursor)ctx.lineTo(x+cursor[0]*s,y+cursor[1]*s);ctx.stroke();
- for(let p of poly){ctx.beginPath();ctx.arc(x+p[0]*s,y+p[1]*s,3,0,7);ctx.fillStyle=ctx.strokeStyle;ctx.fill()}
- }else if(cursor&&tool==='brush'&&!space){
- ctx.beginPath();ctx.arc(x+(Math.floor(cursor[0])+.5)*s,y+(Math.floor(cursor[1])+.5)*s,Number($('size').value)*s/2,0,7);ctx.stroke()
- }
-}
-new ResizeObserver(draw).observe(stage);
-function zoomBy(k,x=stage.clientWidth/2,y=stage.clientHeight/2){
- let z=Math.max(1,Math.min(16,zoom*k));k=z/zoom;dx=dx*k+(x-stage.clientWidth/2)*(1-k);dy=dy*k+(y-stage.clientHeight/2)*(1-k);zoom=z;if(z===1)dx=dy=0;draw()
-}
-$('fit').onclick=()=>zoomBy(0);$('in').onclick=()=>zoomBy(1.5);$('out').onclick=()=>zoomBy(1/1.5);
-stage.onwheel=e=>{e.preventDefault();if(!drag)zoomBy(Math.exp(-e.deltaY*.003),e.offsetX,e.offsetY)};
-$('hide').onclick=()=>{hidden=!hidden;draw()};
-function controls(){
- for(let b of $('labels').children)b.classList.toggle('on',+b.dataset.l===label);
- for(let b of $('tools').children)b.classList.toggle('on',b.dataset.t===tool);
- $('hint').textContent=tool==='poly'?'Click corners. Enter fills, Esc cancels.':tool==='pan'?'Drag to move. Select Brush to paint.':'Drag to paint. Scroll to zoom.';
- $('px').textContent=$('size').value+' px';$('pct').textContent=$('opacity').value+'%';stage.style.cursor=tool==='pan'||space?'grab':'crosshair';draw()
-}
-for(let b of $('labels').children)b.onclick=()=>{if(drag||poly.length)return msg('Finish or cancel the current edit.');label=+b.dataset.l;if(tool==='pan')tool='brush';hidden=false;controls()};
-for(let b of $('tools').querySelectorAll('[data-t]'))b.onclick=()=>{if(poly.length)return msg('Finish or cancel the polygon first.');tool=b.dataset.t;controls()};
-$('size').oninput=controls;$('opacity').oninput=()=>{controls();update()};controls();
-function pointer(e){let {x,y,s}=geom();return [(e.offsetX-x)/s,(e.offsetY-y)/s]}
-function paint(p,q){
- let d=Math.ceil(Math.hypot(p[0]-q[0],p[1]-q[1]))||1,r=+$('size').value/2;
- for(let j=0;j<=d;j++){
- let x=Math.floor(p[0]+(q[0]-p[0])*j/d),y=Math.floor(p[1]+(q[1]-p[1])*j/d);
- for(let v=Math.max(0,Math.ceil(y-r));v<=Math.min(H-1,y+r);v++)for(let u=Math.max(0,Math.ceil(x-r));u<=Math.min(W-1,x+r);u++){
- let i=v*W+u;if(support[i]&&(v-y)**2+(u-x)**2<=r*r)mark(i)
- }}
- let x=Math.max(0,Math.floor(Math.min(p[0],q[0])-r-1)),y=Math.max(0,Math.floor(Math.min(p[1],q[1])-r-1)),w=Math.min(W,Math.ceil(Math.max(p[0],q[0])+r+1))-x,h=Math.min(H,Math.ceil(Math.max(p[1],q[1])+r+1))-y;
- if(w<=0||h<=0)return;
- let a=lc.getImageData(x,y,w,h),buf=new Uint32Array(a.data.buffer),alpha=Math.round(2.55*Number($('opacity').value))<<24;
- for(let j=0;j<h;j++)for(let k=0;k<w;k++){let i=(y+j)*W+x+k;if(support[i])buf[j*w+k]=pix[i]?alpha|(pix[i]===1?0x99de15:pix[i]===3?0x5252ff:0xff83bc):0}
- lc.putImageData(a,x,y);draw()
-}
-stage.onpointerdown=e=>{
- if(!tile||!img.naturalWidth||drag||busy||e.button===2)return;
- e.preventDefault();document.activeElement.blur();msg('');
- let p=pointer(e);cursor=p;
- if(space||tool==='pan'||e.button===1)drag={pan:true,x:e.clientX-dx,y:e.clientY-dy};
- else{
- if(hidden||peek||+$('opacity').value===0)return msg('Show the overlay and raise opacity before editing.');
- if(p.some((v,i)=>v<0||v>=(i?H:W)))return;
- if(tool==='poly'){if(poly.length>=3&&Math.hypot(p[0]-poly[0][0],p[1]-poly[0][1])*geom().s<7)return finish();poly.push(p);draw();return}
- drag={last:p,before:pix.slice()};paint(p,p)
- }
- stage.setPointerCapture(e.pointerId)
-};
-stage.onpointermove=e=>{
- cursor=pointer(e);if(!drag)return draw();
- if(drag.pan){dx=e.clientX-drag.x;dy=e.clientY-drag.y;draw()}
- else{paint(drag.last,cursor);drag.last=cursor}
-};
-stage.onpointerleave=()=>{cursor=null;draw()};
-stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=()=>{if(!drag)return;let d=drag;drag=null;if(!d.pan)edit(d.before)};
-function finish(){
- if(poly.length<3||drag||hidden||peek||!+$('opacity').value)return;
- let before=pix.slice(),path=new Path2D();
- for(let p of poly)path.lineTo(...p);path.closePath();
- let xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]),right=Math.ceil(Math.max(...xs)),bottom=Math.ceil(Math.max(...ys)),left=Math.floor(Math.min(...xs));
- for(let y=Math.floor(Math.min(...ys));y<bottom;y++)for(let x=left;x<right;x++){let i=y*W+x;if(support[i]&&lc.isPointInPath(path,x+.5,y+.5,'evenodd'))mark(i)}
- poly=[];edit(before)
-}
-$('finish').onclick=finish;
-document.onkeydown=e=>{
- if(busy||$('guide').open||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||drag)return;
- let k=e.key.toLowerCase();
- if(e.metaKey||e.ctrlKey){if(k==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}return}
- if(k===' '){e.preventDefault();space=true;controls()}
- if(/^[0-6]$/.test(k)&&!poly.length){let j=+k-1;if(j<0)return zoomBy(0);
- let w=stage.clientWidth,h=stage.clientHeight;zoom=.96*Math.min(w*3/W,h*2/H)/Math.min(w/W,h/H);zoom=Math.max(1,zoom);let s=geom().s;
- dx=(1-j%3)*s*W/3;dy=(j<3?1:-1)*s*H/4;draw();msg('Section '+k+' of 6 · 0 fits the whole area');return}
- if(k==='y')$('suggest').click();if(k==='h'){peek=true;draw()}
- if(e.repeat)return;
- if(k==='escape'){poly=[];draw()}
- if(k==='backspace'&&poly.length){e.preventDefault();poly.pop();draw()}
- if(k==='enter'&&poly.length){e.preventDefault();finish()}
- if('beu'.includes(k)&&k.length===1)$('labels').children['beu'.indexOf(k)].click()
-};
-document.onkeyup=e=>{if(e.key.toLowerCase()==='h')peek=false;if(e.key===' ')space=false;controls()};
-window.onblur=()=>{space=peek=false;controls()};
-window.onbeforeunload=e=>{if(dirty||poly.length||drag){e.preventDefault();e.returnValue=''}};
-$('help').onclick=()=>$('guide').showModal();$('close').onclick=()=>$('guide').close();
-const enc=new TextEncoder(),dec=new TextDecoder();
-function join(...chunks){let a=new Uint8Array(chunks.reduce((n,c)=>n+c.length,0)),i=0;for(let c of chunks){a.set(c,i);i+=c.length}return a}
-const le=n=>Uint8Array.of(n,n>>>8,n>>>16,n>>>24),sh=n=>le(n).slice(0,2),be=n=>le(n).reverse();
-const table=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n});
-function crc(a){let n=-1;for(let b of a)n=table[(n^b)&255]^(n>>>8);return (n^-1)>>>0}
-function chunk(name,b){let a=join(enc.encode(name),b);return join(be(b.length),a,be(crc(a)))}
-async function png(a){
- let raw=new Uint8Array((W+1)*H);for(let i=0;i<H;i++)raw.set(a.subarray(i*W,(i+1)*W),i*(W+1)+1);
- let stream=new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'));
- return join(Uint8Array.of(137,80,78,71,13,10,26,10),chunk('IHDR',join(be(W),be(H),Uint8Array.of(8,0,0,0,0))),chunk('IDAT',new Uint8Array(await new Response(stream).arrayBuffer())),chunk('IEND',new Uint8Array()))
-}
-// Store-only ZIP. The first entry is a CRC-checked snapshot for restore.
-function archive(entries){
- let local=[],central=[],pos=0;
- for(let [name,body] of entries){
- let path=enc.encode(name),common=join(sh(20),sh(0),sh(0),sh(0),sh(33),le(crc(body)),le(body.length),le(body.length),sh(path.length),sh(0));
- let head=join(le(0x04034b50),common,path);
- local.push(head,body);central.push(join(le(0x02014b50),sh(20),common,sh(0),sh(0),sh(0),le(0),le(pos),path));pos+=head.length+body.length
- }
- let cd=join(...central);return new Blob([...local,cd,join(le(0x06054b50),le(0),sh(entries.length),sh(entries.length),le(cd.length),le(pos),sh(0))],{type:'application/zip'})
-}
-async function snapshot(file){
- if(file.size>512000000)throw Error('Select the returned review ZIP, not the original app.');
- const buf=await file.arrayBuffer(),v=new DataView(buf);
- if(v.getUint32(0,true)!==0x04034b50||v.getUint16(8,true)!==0||v.getUint32(buf.byteLength-22,true)!==0x06054b50)throw Error('Expected an intact Save ZIP download.');
- let len=v.getUint16(26,true),start=30+len+v.getUint16(28,true);
- if(dec.decode(new Uint8Array(buf,30,len))!=='Review.json')throw Error('Missing review record. Use the original Save ZIP download.');
- const b=new Uint8Array(buf,start,v.getUint32(18,true));
- if(crc(b)!==v.getUint32(14,true))throw Error('Damaged review record.');
- let a=JSON.parse(dec.decode(b));
- if(![3,4].includes(a.version)||a.dataset!==kit.dataset||!['A','B','C','All'].includes(a.key)||(!master&&a.key!==kit.key))throw Error('Different batch or dataset.');
- let batch=tiles.filter(t=>a.key==='All'||t.batch===a.key);
- if(Object.keys(a.states).length!==batch.length)throw Error('Missing tiles.');
- return batch.map(t=>[t.id,valid(a.states[t.id],t)])
-}
-function lock(v){busy=v;document.querySelector('main').inert=v;$('restore').disabled=$('save').disabled=v}
-$('save').onclick=async()=>{
- if(!tile||drag||poly.length)return msg('Finish the current edit before saving.');
- lock(true);
- try{
- let stamp=new Date().toISOString(),snap={version:4,key:kit.key,dataset:kit.dataset,created:stamp,states:Object.fromEntries(states)};
- let summary={},events=['tile,batch,actor,utc,action,from_status,to_status,added_px,removed_px,original_erased_px,new_uncertain_px'];
- let entries=[['Review.json',enc.encode(JSON.stringify(snap))]],log=['tile,batch,status,last_change_utc,building,background,uncertain,outside,added,removed,original_to_uncertain,red_px,note'];
- for(let t of tiles){
- let s=states.get(t.id);let b=0,g=0,u=0,add=0,rem=0,ignoredOriginal=0,red=0,redMask=new Uint8Array(N);
- let row=summary[t.batch]??={assigned:0,reviewed:0,flagged:0,pending:0,edited_tiles:0,unchanged_reviewed:0,reviewed_with_additions:0,reviewed_with_removals:0,added_px:0,removed_px:0,original_to_uncertain_px:0,uncertain_px:0,valid_px:0,actions:0,confirmed_red_px:0};
- row.assigned++;row[s.status==='done'?'reviewed':s.status==='flag'?'flagged':'pending']++;
- for(let e of s.events){events.push([t.id,t.batch,e.actor,new Date(e.utc).toISOString(),e.action,e.from,e.to,e.added,e.removed,e.originalErased,e.uncertain].join(','));row.actions++}
- if(s.events.some(e=>e.runs.length))row.edited_tiles++;
- if(!s.time){log.push([t.id,t.batch,s.status,'','','','','','','','','',''].join(','));continue}
- let a=decode(s.pixels,t),orig=unpack(t.m),sup=unpack(t.s),building=new Uint8Array(N),validMask=new Uint8Array(N),unknown=new Uint8Array(N);
-  for(let i=0;i<N;i++){
- if(!sup[i])continue;
- if(a[i]===3){red++;redMask[i]=255}if(a[i]===2){unknown[i]=255;u++;ignoredOriginal+=orig[i];continue}
- if(s.status==='done')validMask[i]=255;
- if(a[i]===1){building[i]=255;b++;if(!orig[i])add++}else{g++;if(orig[i])rem++}
- }
- if(s.status==='done'){row.confirmed_red_px+=red;row.added_px+=add;row.removed_px+=rem;row.original_to_uncertain_px+=ignoredOriginal;row.uncertain_px+=u;row.valid_px+=b+g;row.reviewed_with_additions+=+(add>0);row.reviewed_with_removals+=+(rem>0);row.unchanged_reviewed+=+(add+rem+u===0)}
- for(let [folder,data] of [['ConfirmedBackground',redMask],['Masks',building],['Validity',validMask],['Uncertain',unknown]])entries.push([folder+'/'+t.id+'.png',await png(data)]);
- let note=s.note.replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""');
- log.push([t.id,t.batch,s.status,s.time,b,g,u,N-b-g-u,add,rem,ignoredOriginal,red,'"'+note+'"'].join(','));
- msg('Packaging '+t.id+'…')
- }
- const fields=Object.keys(Object.values(summary)[0]);
- let report=['batch,'+fields.join(','),...Object.entries(summary).map(([k,v])=>[k,...Object.values(v)].join(',')),['TOTAL',...fields.map(f=>Object.values(summary).reduce((a,v)=>a+v[f],0))].join(',')];
- entries.push(['Summary.csv',enc.encode(report.join('\r\n'))],['Events.csv',enc.encode(events.join('\r\n'))]);
- entries.push(['Review.csv',enc.encode(log.join('\r\n'))],['README.txt',enc.encode('HSR review v4. Review.json restores edits. Keep ZIP intact. Match by tile ID. Masks white = roof. ConfirmedBackground white = explicit red subtraction. State 3 = red. Use only Validity white. Validity white = reviewed and usable only. Unreviewed and flagged tiles have all-zero Validity. Uncertain white = explicitly ignored. Untouched pending tiles have no PNGs. Summary pixel totals are reviewed only. Events are actions, not unique buildings. All PNGs are 2352 x 1512 grayscale. Source masks © OpenStreetMap contributors https://www.openstreetmap.org/copyright (ODbL 1.0). User Google Earth Pro imagery omitted. No predictions or training.')]);
- let url=URL.createObjectURL(archive(entries)),a=document.createElement('a');
- a.href=url;a.download='HSR_Review_v4_'+kit.key+'_'+stamp.replace(/[^0-9]/g,'')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
- dirty=false;msg('ZIP requested. Check Downloads before closing. '+$('count').textContent+'.')
- }catch(e){msg('Save failed. '+e.message+' Use current Chrome or Edge.')}finally{lock(false)}
-};
-$('restore').onclick=()=>{if(poly.length||drag)return msg('Finish the current edit first.');$('files').click()};
-$('files').onchange=async()=>{
- let files=[...$('files').files];$('files').value='';if(!files.length)return;
- lock(true);let first;
- try{
- let updates=new Map(),seen=new Set(),conflicts=0;
- for(let file of files)for(let [id,v] of await snapshot(file)){
- if(seen.has(id))throw Error('Overlapping batches. Choose only one return per batch.');seen.add(id);
- let old=states.get(id);
- if(!v.time||JSON.stringify(old)===JSON.stringify(v))continue;
- if(old.time)conflicts++;
- updates.set(id,v)
- }
- if(conflicts&&!confirm('Replace '+conflicts+' existing edits with the selected return? Cancel to keep all current work and save a backup.'))return;
- for(let [id,v] of updates)states.set(id,v);
- if(updates.size){dirty=true;first=tiles.findIndex(t=>updates.has(t.id));cache(updates.keys())}
- msg('Imported '+updates.size+' changed tiles. Unchanged tiles were preserved.')
- }catch(e){msg('No import. '+e.message)}finally{lock(false);if(first>=0){$('filter').value='all';select(first)}}
-};
-init();
-}</script></html>
+<script src="./storage.js"></script><script src="./editor.js"></script></html>
