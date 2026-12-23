@@ -19,16 +19,31 @@ let db,index=0,tile,pix,support,img,zoom=1,dx=0,dy=0,label=1,tool='poly',hidden=
 const stage=$('stage'),ctx=stage.getContext('2d'),layer=document.createElement('canvas');layer.width=W;layer.height=H;
 const lc=layer.getContext('2d'),colors=[[0,0,0],[21,222,153],[255,96,144]];
 const cacheKey=kit.dataset+kit.key;
+let writes=0;
 function cache(ids=[tile.id]){
- if(!db)return;
- try{const tx=db.transaction('snapshots','readwrite');const obj=tx.objectStore('snapshots');for(const id of ids)obj.put(states.get(id),cacheKey+':'+id);obj.put(index,cacheKey);
- tx.oncomplete=()=>$('cache').textContent='Saved here';
- tx.onabort=()=>cacheFail()}catch{cacheFail()}
+ if(!db){$('cache').textContent='Save ZIP now';return}
+ let tx;
+ try{
+  tx=db.transaction('snapshots','readwrite');
+  writes++;$('cache').textContent='Saving…';
+  const finish=failed=>{
+   writes--;
+   if(failed)cacheFail();
+   if(!writes&&db)$('cache').textContent='Saved here';
+   $('keepLocal').disabled=busy||!!writes||!db;
+   $('continueOpen').disabled=!!writes
+  };
+  tx.oncomplete=()=>finish(false);
+  tx.onabort=()=>finish(true);
+  const obj=tx.objectStore('snapshots');
+  for(const id of ids)obj.put(states.get(id),cacheKey+':'+id);
+  obj.put(index,cacheKey)
+ }catch{try{tx?.abort()}catch{}cacheFail()}
 }
-function cacheFail(){$('cache').textContent='Save ZIP now';db=null;msg('Storage unavailable. Save ZIP before leaving.')}
+function cacheFail(){$('cache').textContent='Save ZIP now';db=null;$('keepLocal').disabled=true;if($('switcher').open)$('switchStatus').textContent='Local save failed. Download a ZIP before leaving.';msg('Storage unavailable. Save ZIP before leaving.')}
 function valid(v,t){
  if(!v||!['pending','done','flag'].includes(v.status)||typeof v.note!=='string'||v.note.length>500||typeof v.time!=='string'||v.time.length>40)throw Error('Invalid tile history');
- if(!Array.isArray(v.events)||v.events.some(e=>!e||!['brush','poly','move','undo','redo','reset','note','status'].includes(e.action)||!['A','B','C','All'].includes(e.actor)||!Number.isFinite(Date.parse(e.utc))||!Array.isArray(e.runs)))throw Error('Invalid event log');
+ if(!Array.isArray(v.events)||v.events.some(e=>!e||!['brush','poly','move','accept','undo','redo','reset','note','status'].includes(e.action)||!['A','B','C','All'].includes(e.actor)||!Number.isFinite(Date.parse(e.utc))||!Array.isArray(e.runs)))throw Error('Invalid event log');
  if(v.pixels!==null)decode(v.pixels,t);return {events:v.events,pixels:v.pixels,status:v.status,note:v.note,time:v.time}
 }
 async function init(){
@@ -71,11 +86,13 @@ function sourceLoad(key){
 }
 function available(){
  return ['check','new'].filter(sourceEnabled).flatMap(key=>
-  tile.regions[key].map(box=>({key,box})))
+  tile.regions[key].map((box,index)=>({key,box,runs:tile.blocks?.[key]?.[index]})))
 }
 function refreshSources(){
  const enhanced=!!tile.regions;
  $('sourceBar').hidden=!enhanced;
+ $('accept').hidden=$('pick').hidden=!tile.blocks;
+ if(!tile.blocks&&tool==='pick')tool='brush';
  $('yellow').textContent=enhanced?'Layers':'Hints';
  $('suggest').disabled=!enhanced&&!tile.hint;
  $('options').querySelector('small').textContent=enhanced?'Layers shows source counts and visibility.':tile.hint?'Yellow outlines are suggestions only.':'No hints. Open a Sources ZIP for layers.';
@@ -92,6 +109,32 @@ function refreshSources(){
  $('position').textContent=target?((target.i+1)+' / '+n):n?'Jump':'None';
  $('backHint').disabled=$('nextHint').disabled=!n;
 }
+$('pick').onclick=()=>{
+ if(drag||busy||poly.length)return msg('Finish your edit first.');
+ tool=tool==='pick'?'brush':'pick';hidden=false;$('suggest').checked=true;controls();
+ msg(tool==='pick'?'Tap inside an orange or cyan outline.':'')
+};
+function pickBlock(p){
+ const x=Math.floor(p[0]),y=Math.floor(p[1]),id=y*W+x;
+ if(x<0||x>=W||y<0||y>=H)return;
+ const items=available();
+ const i=items.findIndex(t=>t.runs?.some(([a,n])=>a<=id&&id<a+n));
+ target=i<0?null:{...items[i],i};
+ refreshSources();draw();
+ if(!target)msg('Tap inside a visible suggestion or use the arrows.')
+}
+$('accept').onclick=()=>{
+ if(!target?.runs||drag||busy||poly.length||hidden||peek||!$('suggest').checked)return;
+ if(!+$('opacity').value)return msg('Raise label opacity before accepting.');
+ const before=pix.slice();
+ let added=0;
+ for(const [a,n] of target.runs){
+  for(let i=a;i<a+n;i++)if(support[i]&&pix[i]===0){pix[i]=1;added++}
+ }
+ if(added)edit(before,'accept');
+ target=null;refreshSources();draw();
+ msg(added?'Added '+added+' roof pixels. Undo to reverse.':'Already marked or protected.')
+};
 function jump(step){
  if(drag||poly.length||busy)return msg('Finish your edit first.');
  const items=available();if(!items.length)return;
@@ -111,6 +154,10 @@ function drawSources(x,y,s){
  }
  if(!target)return;
  const [u,v,w,h]=target.box;
+ if(target.runs){
+  ctx.fillStyle=target.key==='check'?'#ffb54477':'#26edff77';
+  for(const [a,n] of target.runs)ctx.fillRect(x+(a%W)*s,y+Math.floor(a/W)*s,n*s,s)
+ }
  ctx.save();ctx.strokeStyle=target.key==='check'?'#ffb544':'#26edff';
  ctx.lineWidth=2;ctx.setLineDash([5,5]);
  ctx.strokeRect(x+u*s-5,y+v*s-5,w*s+10,h*s+10);ctx.restore()
@@ -223,7 +270,7 @@ function controls(){
  $('hint').textContent=tool==='move'?'Drag a connected green area.':tool==='poly'?'Click corners. Enter fills, Esc cancels.':tool==='pan'?'Drag to move. Select Brush to paint.':'Drag to paint. Scroll to zoom.';
  $('px').textContent=$('size').value+' px';$('pct').textContent=$('opacity').value+'%';stage.style.cursor=tool==='pan'||space?'grab':'crosshair';draw()
 }
-for(let b of $('labels').children)b.onclick=()=>{if(drag||poly.length)return msg('Finish or cancel the current edit.');label=+b.dataset.l;if(tool==='pan'||tool==='move')tool='brush';hidden=false;controls()};
+for(let b of $('labels').children)b.onclick=()=>{if(drag||poly.length)return msg('Finish or cancel the current edit.');label=+b.dataset.l;if(['pan','move','pick'].includes(tool))tool='brush';hidden=false;controls()};
 for(let b of $('tools').querySelectorAll('[data-t]'))b.onclick=()=>{if(drag||poly.length)return msg('Finish or cancel the polygon first.');tool=b.dataset.t;controls()};
 $('size').oninput=controls;$('opacity').oninput=()=>{controls();update()};controls();
 function pointer(e){let {x,y,s}=geom();return [(e.offsetX-x)/s,(e.offsetY-y)/s]}
@@ -343,6 +390,7 @@ stage.onpointerdown=e=>{
  else{
  if(hidden||peek||!+$('opacity').value)return msg('Show labels before editing.');
  if(p.some((v,i)=>v<0||v>=(i?H:W)))return;
+ if(tool==='pick'){drag={pick:true};return}
  if(tool==='move')return startMove(p);
  if(tool==='poly')drag={vertex:true};
  else{drag={last:p,before:pix.slice()};paint(p,p)}
@@ -360,6 +408,7 @@ stage.onpointermove=e=>{
  }
  cursor=pointer(e);if(!drag)return draw();
  if(!contacts.has(e.pointerId))return;
+ if(drag.pick)return;
  if(drag.move)return previewMove(drag,cursor);
  if(drag.pan){dx=e.clientX-drag.x;dy=e.clientY-drag.y;draw()}
  else if(drag.vertex)draw();
@@ -373,6 +422,7 @@ stage.onpointerup=e=>{
  lens.hidden=true;
  if(pinch){if(!contacts.size)pinch=null;return}
  const d=drag;drag=null;
+ if(d?.pick)return pickBlock(pointer(e));
  if(d?.move)return confirmMove(d,pointer(e));
  if(d?.vertex){
  const p=pointer(e);cursor=null;
@@ -394,7 +444,7 @@ function restoreView(){
  let a;try{a=JSON.parse(localStorage.getItem(viewKey))}catch{}
  if(!a||!tiles[a.index])return;
  if(index!==a.index)select(a.index);
- zoom=a.zoom;sectionNo=a.sectionNo;label=a.label;tool=a.tool;
+ zoom=a.zoom;sectionNo=a.sectionNo;label=a.label;tool=a.tool==='pick'&&!tile.blocks?'brush':a.tool;
  dx=a.x*geom().s;dy=a.y*geom().s;
  $('size').value=a.size;$('opacity').value=a.opacity;$('suggest').checked=a.hints;$('magnify').checked=a.lens;
  controls();update()
@@ -406,6 +456,9 @@ function resizeView(){
  draw()
 }
 function syncUI(){
+ $('pick').classList.toggle('on',tool==='pick');
+ $('accept').disabled=!target?.runs||hidden||peek||!$('suggest').checked||!!poly.length;
+ $('shift').classList.toggle('on',tool==='move');
  lastSize={scale:geom().s};
  clearTimeout(viewTimer);viewTimer=setTimeout(saveView,200);
  for(const b of $('scan').children)b.classList.toggle('on',+b.textContent===sectionNo);
@@ -438,7 +491,9 @@ $('areas').onclick=()=>{closePanels();left.classList.add('active')};
 $('more').onclick=()=>{closePanels();right.classList.add('active')};
 document.querySelectorAll('.dismiss').forEach(b=>b.onclick=closePanels);
 $('list').addEventListener('click',closePanels);
+const helpSlot=document.createComment('guide');$('help').before(helpSlot);
 function layout(){
+ if(phone.matches)right.querySelector('.dismiss').after($('help'));else helpSlot.after($('help'));
  closePanels();
  for(const {el,slot} of homes)if(phone.matches)$('dock').append(el);else slot.after(el);
  const names=phone.matches?['Roof','Remove','Unsure']:['Fill roofs · B','Subtract · E','Uncertain · U'];
@@ -457,7 +512,7 @@ function finish(){
 }
 $('finish').onclick=finish;
 document.onkeydown=e=>{
- if(!tile||busy||pendingMove||$('sources').open||$('guide').open||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||drag)return;
+ if(!tile||busy||switcher.open||pendingMove||$('sources').open||$('guide').open||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||drag)return;
  let k=e.key.toLowerCase();
  if(e.metaKey||e.ctrlKey){if(k==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}return}
  if(k===' '){e.preventDefault();space=true;controls()}
@@ -473,7 +528,7 @@ document.onkeydown=e=>{
 };
 document.onkeyup=e=>{if(e.key.toLowerCase()==='h')peek=false;if(e.key===' ')space=false;controls()};
 window.onblur=()=>{interrupt();space=peek=false;controls()};
-window.onbeforeunload=e=>{if(dirty||poly.length||drag){e.preventDefault();e.returnValue=''}};
+window.onbeforeunload=e=>{saveView();if(!leaving&&((dirty&&!db)||writes||busy||pendingMove||poly.length||drag)){e.preventDefault();e.returnValue=''}};
 $('help').onclick=()=>$('guide').showModal();$('close').onclick=()=>$('guide').close();
 const enc=new TextEncoder(),dec=new TextDecoder();
 function join(...chunks){let a=new Uint8Array(chunks.reduce((n,c)=>n+c.length,0)),i=0;for(let c of chunks){a.set(c,i);i+=c.length}return a}
@@ -499,7 +554,7 @@ function archive(entries){
 async function snapshot(file){
  if(file.size>512000000)throw Error('Select the returned review ZIP, not the original app.');
  const v=new DataView(await file.slice(0,30).arrayBuffer()),end=new DataView(await file.slice(-22).arrayBuffer());
- if(v.getUint32(0,true)!==0x04034b50||v.getUint16(8,true)!==0||end.getUint32(0,true)!==0x06054b50)throw Error('Expected an intact Save ZIP download.');
+ if(v.getUint32(0,true)!==0x04034b50||v.getUint16(8,true)!==0||end.getUint32(0,true)!==0x06054b50)throw Error('Restore needs a review ZIP. Use Home to open an assignment.');
  let len=v.getUint16(26,true),start=30+len+v.getUint16(28,true);
  if(dec.decode(await file.slice(30,30+len).arrayBuffer())!=='Review.json')throw Error('Missing review record. Use the original Save ZIP download.');
  const b=new Uint8Array(await file.slice(start,start+v.getUint32(18,true)).arrayBuffer());
@@ -510,8 +565,55 @@ async function snapshot(file){
  if(Object.keys(a.states).length!==batch.length)throw Error('Missing tiles.');
  return batch.map(t=>[t.id,valid(a.states[t.id],t)])
 }
-function lock(v){busy=v;document.querySelector('main').inert=v;$('restore').disabled=$('save').disabled=v}
-$('save').onclick=async()=>{
+function lock(v){busy=v;document.querySelector('main').inert=v;$('home').disabled=$('restore').disabled=$('save').disabled=v}
+const switcher=$('switcher');
+let leaving=false;
+function switchPrompt(){
+ if(busy||switcher.open||pendingMove||$('guide').open||$('sources').open)return;
+ if(drag||poly.length){msg('Finish or cancel the current shape before switching.');return}
+ closePanels();saveView();
+ $('switchTitle').textContent='Close '+$('batch').textContent+'?';
+ $('switchStatus').textContent=$('count').textContent+'. '+(db?'Completed edits stay on this browser. Keep a ZIP backup before changing devices.':'Local storage unavailable. Download a backup before leaving.');
+ $('keepLocal').disabled=!db||!!writes;
+ $('verified').hidden=true;
+ $('saveOpen').disabled=false;
+ switcher.showModal()
+}
+$('home').onclick=switchPrompt;
+$('stay').onclick=()=>switcher.close();
+switcher.oncancel=e=>{if(busy)e.preventDefault()};
+$('saveOpen').onclick=async()=>{
+ $('saveOpen').disabled=$('stay').disabled=$('keepLocal').disabled=true;
+ $('switchStatus').textContent='Preparing your review ZIP…';
+ const ok=await exportReview();
+ $('saveOpen').disabled=$('stay').disabled=false;
+ $('keepLocal').disabled=!db||!!writes;
+ $('verified').hidden=!ok;
+ $('switchStatus').textContent=ok?'Check Downloads for '+$('download').download+'. Continue once the file is saved.':$('message').textContent;
+ if(ok){
+  $('backupLink').href=$('download').href;
+  $('backupLink').download=$('download').download;
+  $('backupShare').hidden=$('share').hidden;
+  $('backupShare').onclick=$('share').onclick
+ }
+};
+function returnHome(){
+ if(busy||writes)return;
+ saveView();leaving=true;dirty=false;
+ // Recreate the editor on the next open, releasing tile images and old listeners.
+ if(history.state?.review)history.back();else location.reload()
+}
+$('continueOpen').onclick=returnHome;
+$('keepLocal').onclick=()=>{if(db)returnHome()};
+if(!history.state?.review)history.pushState({review:true},'');
+window.addEventListener('popstate',()=>{
+ if(leaving){location.reload();return}
+ if(!history.state?.review)history.pushState({review:true},'');
+ if(switcher.open&&!busy)switcher.close();else switchPrompt()
+});
+
+$('save').onclick=exportReview;
+async function exportReview(){
  if(!tile||drag||poly.length)return msg('Finish the current edit before saving.');
  lock(true);
  try{
@@ -550,12 +652,13 @@ $('save').onclick=async()=>{
  $('share').hidden=!navigator.canShare?.({files:[file]});
  $('share').onclick=async()=>{try{await navigator.share({files:[file]})}catch{msg('Share cancelled. Use Download ZIP.')}};
  a.href=url;a.download='HSR_Review_v4_'+kit.key+'_'+stamp.replace(/[^0-9]/g,'')+'.zip';a.click();
- dirty=false;msg('ZIP requested. Check Downloads before closing. '+$('count').textContent+'.')
+ if(db&&!writes)dirty=false;msg('ZIP requested. Check Downloads before closing. '+$('count').textContent+'.');return true
  }catch(e){msg('Save failed. '+e.message+' Use current Chrome or Edge.')}finally{lock(false)}
 };
 $('restore').onclick=()=>{if(poly.length||drag)return msg('Finish the current edit first.');$('files').click()};
 $('files').onchange=async()=>{
  let files=[...$('files').files];$('files').value='';if(!files.length)return;
+ if(files.some(f=>/^(Blocks|Sources|Grouped|Hints)_[ABC]/i.test(f.name))){switchPrompt();return}
  lock(true);let first;
  try{
  let updates=new Map(),seen=new Set(),conflicts=0;

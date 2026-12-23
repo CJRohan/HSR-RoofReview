@@ -95,3 +95,18 @@ button{touch-action:manipulation}
  #cache{flex:0 0 50px;line-height:12px;height:36px;overflow:auto;display:grid;align-content:safe center}
  header button{white-space:nowrap}
 }
+#shift{border:2px solid #8aefc7;font-weight:700;white-space:nowrap}
+#shift.on,#accept:enabled{background:#8aefc7;color:#102923}
+@media(max-width:950px),(max-height:590px){
+ #sourceBar:not([hidden]){gap:3px}
+ #sourceBar button{min-width:32px;padding:3px;font-size:12px}
+ #position{min-width:45px;text-align:center;font-size:11px}
+ #legend{white-space:nowrap}
+ #shift{font-size:12px}
+}
+#switcher{width:min(94vw,410px);max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+#switcher button{display:block;width:100%;min-height:44px;margin-top:9px}
+#switcher [hidden]{display:none}
+#switcher a,#home{color:var(--mint)}
+#switcher:has(#verified:not([hidden])) #keepLocal{display:none}
+@media(max-width:360px){header{gap:2px}header button{font-size:11px}#cache{flex-basis:42px}}

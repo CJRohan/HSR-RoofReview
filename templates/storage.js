@@ -2,7 +2,7 @@
 async function readKit(f){
  if(f.size>300000000)throw Error('Unexpected file size.');
  const decoder=new TextDecoder(),pics=new Map(),hints=new Map();
- let offset=0,kit,regions;const sources=new Map();
+ let offset=0,kit,regions;const sources=new Map(),blocks=new Map();
  while(offset+30<=f.size){
  const v=new DataView(await f.slice(offset,offset+30).arrayBuffer());
  if(v.getUint32(0,true)!==0x04034b50)break;
@@ -11,6 +11,8 @@ async function readKit(f){
  if(start+size>f.size)throw Error('Incomplete ZIP.');
  const raw=f.slice(start,start+size,'image/png');
  if(name==='Sources/index.json'&&method===0)regions=JSON.parse(await raw.text());
+ const block=/^Sources\/(G\d\d_\d\d)\.json$/.exec(name);
+ if(block&&method===0)blocks.set(block[1],JSON.parse(await raw.text()));
  const match=/^Sources\/(G\d\d_\d\d)_(green|new|check|lake|points)\.png$/.exec(name);
  if(match&&method===0){
   const [,id,key]=match;
@@ -34,10 +36,22 @@ async function readKit(f){
  if(!kit||!['A','B','C'].includes(kit.key)||kit.dataset!=="51d83579314f50e0a3a2bfad6c1e49ffde036052b50bf474f5e22baaff39aa12"||pics.size!==kit.tiles.length||![27,28].includes(pics.size)||kit.tiles.some(t=>!/^G\d\d_\d\d$/.test(t.id)||!pics.has(t.id)||t.batch!==kit.key))throw Error('Choose a Grouped, Hints or Sources assignment ZIP.');
  for(const tile of kit.tiles){
   tile.hint=hints.get(tile.id);
+  tile.blocks=blocks.get(tile.id);
   tile.sources=sources.get(tile.id)||{};
   tile.regions=regions?.[tile.id];
   if(regions)for(const key of ['new','check']){
    const boxes=tile.regions?.[key];
+   if(tile.blocks){
+    const groups=tile.blocks[key];
+    if(!Array.isArray(groups)||groups.length!==boxes.length)throw Error('Invalid block index.');
+    groups.forEach((runs,i)=>{
+     const [x,y,w,h]=boxes[i];
+     if(!Array.isArray(runs)||!runs.length||runs.some(([a,n])=>
+       !Number.isInteger(a)||!Number.isInteger(n)||n<1||a<0||a+n>3556224||
+       a%2352<x||a%2352+n>x+w||Math.floor(a/2352)<y||Math.floor(a/2352)>=y+h
+     ))throw Error('Invalid block shape.');
+    })
+   }
    if(!Array.isArray(boxes)||(boxes.length&&!tile.sources[key])||boxes.some(b=>!Array.isArray(b)||b.length!==4||!b.every(Number.isInteger)||b[0]<0||b[1]<0||b[2]<1||b[3]<1||b[0]+b[2]>2352||b[1]+b[3]>1512))throw Error('Invalid source layer index.');
   }
  }
@@ -93,7 +107,7 @@ async function openFiles(files,restore=false){
 async function boot(){
  input.onchange=()=>{navigator.storage?.persist?.().catch(()=>{});openFiles([...input.files])};
  try{const file=await lastFile();if(file){
- resume.hidden=false;resume.textContent='Resume · '+file.name;resume.onclick=()=>openFiles([file],true)
+ resume.hidden=false;resume.textContent='Resume · '+file.name;loading.textContent='Resume restores locally saved edits. Choose assignment ZIP for another file. Restore opens a saved review inside its assignment.';resume.onclick=()=>openFiles([file],true)
  }}catch{loading.textContent='Storage unavailable. Save a ZIP after each tile.'}
 }
 input.disabled=true;
